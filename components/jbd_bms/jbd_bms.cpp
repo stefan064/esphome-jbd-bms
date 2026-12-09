@@ -7,6 +7,16 @@ namespace jbd_bms {
 
 static const char *const TAG = "jbd_bms";
 
+static constexpr size_t MAX_HEX_DUMP_BYTES = 100;
+
+static void log_hex_chunked(const char *tag, const uint8_t *data, size_t size) {
+  char buf[format_hex_pretty_size(100)];
+  for (size_t i = 0; i < size; i += 100) {
+    size_t len = std::min<size_t>(100, size - i);
+    ESP_LOGVV(tag, "  %s", format_hex_pretty_to(buf, sizeof(buf), data + i, len, '.'));
+  }
+}
+
 static const uint8_t MAX_NO_RESPONSE_COUNT = 5;
 
 static const uint8_t JBD_PKT_START = 0xDD;
@@ -78,8 +88,8 @@ bool JbdBms::proces_response_(void)
 {
   const uint32_t now = millis();
   if (now - this->last_byte_ > this->rx_timeout_) {
-    ESP_LOGVV(TAG, "Buffer cleared due to timeout: %s",
-              format_hex_pretty(&this->rx_buffer_.front(), this->rx_buffer_.size()).c_str());
+    char hex_buf[format_hex_pretty_size(MAX_HEX_DUMP_BYTES)];
+    ESP_LOGVV(TAG, "Buffer cleared due to timeout: %s", format_hex_pretty_to(hex_buf, this->rx_buffer_, '.'));
     this->rx_buffer_.clear();
     return true; //exits only via timeout - even after successfully receiving a response
   }
@@ -90,8 +100,8 @@ bool JbdBms::proces_response_(void)
     if (this->parse_jbd_bms_byte_(byte)) {
       this->last_byte_ = now;
     } else {
-      ESP_LOGVV(TAG, "Buffer cleared due to reset: %s",
-                format_hex_pretty(&this->rx_buffer_.front(), this->rx_buffer_.size()).c_str());
+      char hex_buf[format_hex_pretty_size(MAX_HEX_DUMP_BYTES)];
+      ESP_LOGVV(TAG, "Buffer cleared due to reset: %s", format_hex_pretty_to(hex_buf, this->rx_buffer_, '.'));
       this->rx_buffer_.clear();
     }
   }
@@ -188,14 +198,17 @@ bool JbdBms::parse_jbd_bms_byte_(uint8_t byte) {
   uint16_t remote_crc = uint16_t(raw[frame_len - 3]) << 8 | (uint16_t(raw[frame_len - 2]) << 0);
   if (computed_crc != remote_crc) {
     ESP_LOGW(TAG, "CRC check failed! 0x%04X != 0x%04X", computed_crc, remote_crc);
-    ESP_LOGW(TAG, "RX frame %s", format_hex_pretty(raw, frame_len).c_str());
+	char hex_buf[format_hex_pretty_size(MAX_HEX_DUMP_BYTES)];
+    ESP_LOGW(TAG, "RX frame %s", format_hex_pretty_to(hex_buf, raw, '.'));
     return false;
   }
 
-  ESP_LOGVV(TAG, "RX <- %s", format_hex_pretty(raw, at + 1).c_str());
+  char hex_buf[format_hex_pretty_size(MAX_HEX_DUMP_BYTES)];
+  ESP_LOGVV(TAG, "RX <- %s", format_hex_pretty_to(hex_buf, raw, at + 1, '.'));
   if(raw[3] != JBD_STATUS_OK) {
     ESP_LOGW(TAG, "Response has error status: 0x%02X", raw[3]);
-    ESP_LOGW(TAG, "RX frame %s", format_hex_pretty(raw, frame_len).c_str());
+	char hex_buf[format_hex_pretty_size(MAX_HEX_DUMP_BYTES)];
+    ESP_LOGW(TAG, "RX frame %s", format_hex_pretty_to(hex_buf, raw, '.'));
     return false;      
   }
 
@@ -218,7 +231,8 @@ void JbdBms::on_jbd_bms_data_(const uint8_t &function, const std::vector<uint8_t
       this->on_cell_info_data_(data);
       break;
     default:
-      ESP_LOGW(TAG, "Unhandled response received: %s", format_hex_pretty(&data.front(), data.size()).c_str());
+	  char hex_buf[format_hex_pretty_size(MAX_HEX_DUMP_BYTES)];
+      ESP_LOGW(TAG, "Unhandled response received: %s", format_hex_pretty_to(hex_buf, &data.front(), data.size(), '.'));
   }
 }
 
@@ -228,7 +242,8 @@ void JbdBms::on_cell_info_data_(const std::vector<uint8_t> &data) {
   };
 
   ESP_LOGI(TAG, "Cell info frame (%d bytes) received Modbus Addres %d", data.size() , this->modbus_id_);
-  ESP_LOGVV(TAG, "  %s", format_hex_pretty(&data.front(), data.size()).c_str());
+  char hex_buf[format_hex_pretty_size(MAX_HEX_DUMP_BYTES)];
+  ESP_LOGVV(TAG, "  %s", format_hex_pretty_to(hex_buf, &data.front(), data.size(), '.'));
 
   uint8_t data_len = data.size();
   if (data_len < 2 || data_len > 64 || (data_len % 2) != 0) {
@@ -283,8 +298,8 @@ void JbdBms::on_hardware_info_data_(const std::vector<uint8_t> &data) {
     ESP_LOGW(TAG, "Skipping hardware info frame because of invalid length: %d", data.size());
     return;
   }
-
-  ESP_LOGVV(TAG, "  %s", format_hex_pretty(&data.front(), data.size()).c_str());
+  char hex_buf[format_hex_pretty_size(MAX_HEX_DUMP_BYTES)];
+  ESP_LOGVV(TAG, "  %s", format_hex_pretty_to(hex_buf, &data.front(), data.size(), '.'));
 
 
   ESP_LOGD(TAG, "  Device model: %s", this->device_model_.c_str());
